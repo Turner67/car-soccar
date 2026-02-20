@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Turbo Striker: Garage & Decals</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; color: white; }
+        #home-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #1a1a2e 0%, #050505 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+            z-index: 100; padding-bottom: 50px; box-sizing: border-box;
+        }
+        #ui { position: absolute; top: 20px; left: 0; width: 100%; pointer-events: none; display: none; }
+        .score-box { font-size: 3.5em; font-weight: 800; position: absolute; top: 0; }
+        #p1-ui { left: 80px; color: #ff4757; }
+        #p2-ui { right: 80px; color: #ffd32a; }
+        
+        .garage-controls { 
+            display: flex; gap: 20px; background: rgba(0,0,0,0.8); 
+            padding: 20px; border-radius: 15px; border: 1px solid #444;
+            backdrop-filter: blur(10px); margin-bottom: 20px;
+        }
+        .action-btn { 
+            background: #ffd700; color: black; font-size: 1.5em; padding: 15px 60px; 
+            border-radius: 50px; border: none; font-weight: 900; cursor: pointer; 
+        }
+        .cycle-btn { background: #333; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; }
+        .team-indicator { font-weight: bold; margin-bottom: 10px; font-size: 1.2em; }
+    </style>
+</head>
+<body>
+
+    <div id="home-screen">
+        <div id="garage-info">
+            <h1 style="margin:0">PRO GARAGE</h1>
+            <p id="car-name" style="color:#00d4ff; margin-bottom:20px;">SEDAN</p>
+        </div>
+        <div class="garage-controls">
+            <button class="cycle-btn" onclick="cycleCar(-1)">PREV CAR</button>
+            <div style="text-align:center">
+                <div class="team-indicator" id="team-name">TEAM: WOLVES</div>
+                <button onclick="cycleTeam()">CHANGE TEAM</button>
+            </div>
+            <button class="cycle-btn" onclick="cycleCar(1)">NEXT CAR</button>
+        </div>
+        <button class="action-btn" onclick="startGame()">ENTER MATCH</button>
+    </div>
+
+    <div id="ui">
+        <div id="p1-ui" class="score-box">0</div>
+        <div id="p2-ui" class="score-box">0</div>
+    </div>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- GAME STATE ---
+        const cars = [
+            { name: 'SEDAN', mass: 0.6, speed: 0.45 },
+            { name: 'RACE CAR', mass: 0.5, speed: 0.55 },
+            { name: 'LAMBORGHINI', mass: 0.8, speed: 0.52 },
+            { name: 'TRUCK', mass: 1.2, speed: 0.35 }
+        ];
+        const teams = ['WOLVES', 'COBRAS', 'DRAGONS'];
+        const teamColors = { 'WOLVES': 0x00d4ff, 'COBRAS': 0x2ed573, 'DRAGONS': 0xff4757 };
+        
+        let currentCarIdx = 0;
+        let currentTeamIdx = 0;
+        let active = false;
+
+        // --- THREE.JS ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const ambient = new THREE.AmbientLight(0xffffff, 0.4); scene.add(ambient);
+        const spot = new THREE.SpotLight(0xffffff, 1000); spot.position.set(0, 50, 20); scene.add(spot);
+
+        // Garage Floor
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.1, metalness: 0.5 }));
+        floor.rotation.x = -Math.PI/2; scene.add(floor);
+
+        // --- CAR BUILDER WITH DECALS ---
+        function buildCar(type, team) {
+            const group = new THREE.Group();
+            const color = teamColors[team];
+            const bodyMat = new THREE.MeshStandardMaterial({ color: color, metalness: 0.7, roughness: 0.2 });
+            const decalMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: color, emissiveIntensity: 0.5 });
+
+            // Base Body
+            const bodyGeo = type === 'TRUCK' ? new THREE.BoxGeometry(2.5, 1.2, 4.5) : new THREE.BoxGeometry(2.2, 0.6, 4);
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.y = 0.6;
+            group.add(body);
+
+            // TEAM DECALS (Racing Stripes)
+            const stripe1 = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 4.1), decalMat);
+            stripe1.rotation.x = -Math.PI/2; stripe1.position.set(0.4, 1.21, 0);
+            if (type === 'TRUCK') stripe1.position.y = 1.81;
+            
+            const stripe2 = stripe1.clone();
+            stripe2.position.x = -0.4;
+            
+            // Special Decal Patterns based on team
+            if(team === 'COBRAS') {
+                stripe1.scale.set(2, 1, 1); stripe2.scale.set(2, 1, 1);
+            }
+            group.add(stripe1, stripe2);
+
+            // Wheels
+            const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.4, 16);
+            const wheels = [[1.2, 0.4, 1.5], [-1.2, 0.4, 1.5], [1.2, 0.4, -1.5], [-1.2, 0.4, -1.5]];
+            wheels.forEach(p => {
+                const w = new THREE.Mesh(wheelGeo, new THREE.MeshStandardMaterial({ color: 0x111111 }));
+                w.rotation.z = Math.PI/2; w.position.set(p[0], p[1], p[2]);
+                group.add(w);
+            });
+
+            return group;
+        }
+
+        let displayCar = buildCar(cars[0].name, teams[0]);
+        scene.add(displayCar);
+
+        window.cycleCar = (dir) => {
+            currentCarIdx = (currentCarIdx + dir + cars.length) % cars.length;
+            updateGarage();
+        };
+
+        window.cycleTeam = () => {
+            currentTeamIdx = (currentTeamIdx + 1) % teams.length;
+            updateGarage();
+        };
+
+        function updateGarage() {
+            scene.remove(displayCar);
+            displayCar = buildCar(cars[currentCarIdx].name, teams[currentTeamIdx]);
+            scene.add(displayCar);
+            document.getElementById('car-name').innerText = cars[currentCarIdx].name;
+            document.getElementById('team-name').innerText = "TEAM: " + teams[currentTeamIdx];
+            document.getElementById('team-name').style.color = "#" + teamColors[teams[currentTeamIdx]].toString(16).padStart(6, '0');
+        }
+
+        window.startGame = () => {
+            active = true;
+            document.getElementById('home-screen').style.display = 'none';
+            document.getElementById('ui').style.display = 'block';
+            // Setup Match Arena...
+        };
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if(!active) {
+                displayCar.rotation.y += 0.01; // Auto-rotate in garage
+                camera.position.lerp(new THREE.Vector3(0, 5, 10), 0.05);
+                camera.lookAt(0, 1, 0);
+            }
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
